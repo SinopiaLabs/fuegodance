@@ -17,14 +17,18 @@ _SENSIBLES = ["forwarded", "-ip", "remote-", "via", "-user"]
 
 # Los errores de SQLAlchemy/psycopg traen en el texto la consulta, sus valores y el
 # DETAIL de PostgreSQL (p. ej. "Key (rut)=(...) already exists"): datos de clientes.
-_SQL_SENSIBLE = re.compile(r"\n?\[(?:SQL|parameters): .*?\](?=\n|$)", re.DOTALL)
+# Desde [SQL: hasta la línea "(Background on this error ...)" de SQLAlchemy o el final.
+_SQL_SENSIBLE = re.compile(r"\n?\[SQL: .*?(?=\n\(Background on this error|\Z)", re.DOTALL)
+_PARAMETROS = re.compile(r"\n?\[parameters: .*$", re.MULTILINE)
 _DETALLE_PG = re.compile(r"^DETAIL:.*\n?", re.MULTILINE)
 
 
 def _limpiar(texto):
     if not isinstance(texto, str):
         return texto
-    return _DETALLE_PG.sub("", _SQL_SENSIBLE.sub("", texto))
+    for patron in (_SQL_SENSIBLE, _PARAMETROS, _DETALLE_PG):
+        texto = patron.sub("", texto)
+    return texto
 
 
 def _antes_de_enviar(evento, _hint):
