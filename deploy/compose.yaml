@@ -17,6 +17,10 @@ services:
       INSTAGRAM_USER_ID: ${INSTAGRAM_USER_ID:-}
       INSTAGRAM_GRAPH_API_VERSION: ${INSTAGRAM_GRAPH_API_VERSION:-v23.0}
       INSTAGRAM_GRAPH_API_HOST: ${INSTAGRAM_GRAPH_API_HOST:-graph.instagram.com}
+      # Sentry (proyecto fuegodance-api). El DSN no es secreto: solo permite enviar eventos.
+      SENTRY_DSN: ${SENTRY_DSN:-https://9ec08e1a345768e03602c5be6e74589f@o4512433645617152.ingest.us.sentry.io/4512596775600128}
+      SENTRY_CONTENEDOR: ${CONTENEDOR}
+      SENTRY_RELEASE: ${IMAGEN}
     volumes:
       - ${SUBIDAS:-./data/uploads}:/app/uploads
       - ${INSTAGRAM:-./data/instagram}:/app/uploads/instagram
