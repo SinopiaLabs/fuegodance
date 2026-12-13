@@ -1,7 +1,8 @@
-# Plantilla CI/CD de Sinopia Labs v3 (centro de conocimiento: plantilla-ci-cd-con-github-actions). No editar fuera del bloque env.
+# Plantilla CI/CD de Sinopia Labs v4 (centro de conocimiento: plantilla-ci-cd-con-github-actions). No editar fuera del bloque env.
 #
 # PR desde una rama del repo -> pruebas (/opt/stacks/<STACK>-pruebas) · push a main -> producción (/opt/stacks/<STACK>)
 # PR desde un fork o de Dependabot -> solo build · Run workflow -> el destino elegido.
+# Corre en el runner propio [self-hosted, sinopia-ci], que está en la tailnet; los PR de forks corren en GitHub.
 # Requiere los secretos TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET y CENTRAL_CI_TOKEN, y el contrato del proyecto:
 # Dockerfile, deploy/compose.yaml (IMAGEN, CONTENEDOR, PUERTO), deploy/env.example (marcas # generar, # generar-clave,
 # # requerido: el .env se crea y completa en la VM) y, opcional, deploy/antes.sh.
@@ -35,7 +36,9 @@ permissions:
 
 jobs:
   destino:
-    runs-on: ubuntu-latest
+    # Runner propio (CT 107). Un PR desde un fork nunca corre en el runner propio: va a GitHub.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "sinopia-ci"]') }}
+    timeout-minutes: 5
     outputs:
       destino: ${{ steps.calc.outputs.destino }}
       desplegar: ${{ steps.calc.outputs.desplegar }}
@@ -82,7 +85,8 @@ jobs:
 
   desplegar:
     needs: destino
-    runs-on: ubuntu-latest
+    # Runner propio (CT 107). Un PR desde un fork nunca corre en el runner propio: va a GitHub.
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || fromJSON('["self-hosted", "sinopia-ci"]') }}
     timeout-minutes: 30
     # En pruebas, un push nuevo cancela el despliegue anterior; en producción se hacen en fila, sin cancelar.
     concurrency:
@@ -129,8 +133,9 @@ jobs:
           cache-from: type=gha,scope=${{ env.STACK }}
           cache-to: type=gha,mode=max,scope=${{ env.STACK }}
 
+      # El runner propio ya está en la tailnet (tag:ci); solo un runner de GitHub necesita conectarse.
       - name: Conectar a la tailnet
-        if: env.DESPLEGAR == 'true'
+        if: env.DESPLEGAR == 'true' && runner.environment == 'github-hosted'
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -269,6 +274,10 @@ jobs:
           jq -n --arg s "$ESTADO" --arg l "$registro" --arg c "$SHA7" '{status:$s, log:$l, commitSha:$c}' |
             curl -fsS -X PATCH "$CENTRAL_API/deploys/$ID" -H "Authorization: Bearer $TOKEN" \
               -H "Content-Type: application/json" -d @- >/dev/null
+
+      - name: Limpiar la imagen del runner
+        if: always() && runner.environment == 'self-hosted'
+        run: docker image rm "$IMAGEN" >/dev/null 2>&1 || true
 
       - name: Resumen
         if: always()
