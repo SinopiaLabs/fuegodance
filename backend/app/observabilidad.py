@@ -8,11 +8,42 @@ datos del usuario.
 
 import logging
 import os
+import re
 
 import sentry_sdk
 from sentry_sdk.integrations.logging import LoggingIntegration
 
 _SENSIBLES = ["forwarded", "-ip", "remote-", "via", "-user"]
+
+# Los errores de SQLAlchemy/psycopg traen en el texto la consulta, sus valores y el
+# DETAIL de PostgreSQL (p. ej. "Key (rut)=(...) already exists"): datos de clientes.
+_SQL_SENSIBLE = re.compile(r"\n?\[(?:SQL|parameters): .*?\](?=\n|$)", re.DOTALL)
+_DETALLE_PG = re.compile(r"^DETAIL:.*\n?", re.MULTILINE)
+
+
+def _limpiar(texto):
+    if not isinstance(texto, str):
+        return texto
+    return _DETALLE_PG.sub("", _SQL_SENSIBLE.sub("", texto))
+
+
+def _antes_de_enviar(evento, _hint):
+    for excepcion in (evento.get("exception") or {}).get("values") or []:
+        excepcion["value"] = _limpiar(excepcion.get("value"))
+    for miga in (evento.get("breadcrumbs") or {}).get("values") or []:
+        miga["message"] = _limpiar(miga.get("message"))
+    entrada = evento.get("logentry")
+    if entrada:
+        entrada["message"] = _limpiar(entrada.get("message"))
+        entrada["formatted"] = _limpiar(entrada.get("formatted"))
+        if isinstance(entrada.get("params"), (list, tuple)):
+            entrada["params"] = [_limpiar(str(p)) for p in entrada["params"]]
+    return evento
+
+
+def _antes_de_enviar_log(log, _hint):
+    log["body"] = _limpiar(log.get("body"))
+    return log
 
 
 def _entorno() -> str:
@@ -31,7 +62,14 @@ def iniciar_sentry() -> None:
         release=os.getenv("SENTRY_RELEASE") or None,
         traces_sample_rate=0.1,
         # Solo advertencias y errores: los logs de nivel info pueden traer datos de clientes.
-        integrations=[LoggingIntegration(level=logging.WARNING)],
+        # event_level: en el SDK 3.x logger.exception/error ya no crea issues si no se pide.
+        integrations=[
+            LoggingIntegration(
+                level=logging.WARNING,
+                event_level=logging.ERROR,
+                breadcrumb_level=logging.WARNING,
+            )
+        ],
         data_collection={
             "user_info": False,
             "stack_frame_variables": False,
@@ -41,5 +79,7 @@ def iniciar_sentry() -> None:
             "http_headers": {"request": {"mode": "denylist", "terms": _SENSIBLES}},
             "url_query_params": {"mode": "denylist", "terms": _SENSIBLES},
         },
+        before_send=_antes_de_enviar,
+        before_send_log=_antes_de_enviar_log,
         _experiments={"agent_setup_complete": True},
     )
