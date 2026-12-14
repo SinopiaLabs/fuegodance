@@ -122,7 +122,11 @@ jobs:
             -H "Content-Type: application/json" -d "$cuerpo" | jq -r .deploy.id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
 
+      # En el runner propio, buildx usa el Docker local: su caché queda en el CT y no se baja de GitHub
+      # (la caché gha bajaba a ~200 KB/s y central no alcanzaba a construir en 30 min).
       - uses: docker/setup-buildx-action@v3
+        with:
+          driver: ${{ runner.environment == 'self-hosted' && 'docker' || 'docker-container' }}
 
       - name: Construir (lint, typecheck, pruebas y build van en el Dockerfile)
         uses: docker/build-push-action@v6
@@ -130,8 +134,8 @@ jobs:
           context: .
           load: true
           tags: ${{ env.IMAGEN }}
-          cache-from: type=gha,scope=${{ env.STACK }}
-          cache-to: type=gha,mode=max,scope=${{ env.STACK }}
+          cache-from: ${{ runner.environment == 'github-hosted' && format('type=gha,scope={0}', env.STACK) || '' }}
+          cache-to: ${{ runner.environment == 'github-hosted' && format('type=gha,mode=max,scope={0}', env.STACK) || '' }}
 
       # El runner propio ya está en la tailnet (tag:ci); solo un runner de GitHub necesita conectarse.
       - name: Conectar a la tailnet
