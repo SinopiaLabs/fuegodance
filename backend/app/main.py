@@ -4,6 +4,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from contextlib import asynccontextmanager
 from sqlalchemy import inspect, text
+from .observabilidad import iniciar_sentry
 from .database import engine, Base, SessionLocal
 from .models import Figure, GalleryPhoto, Video, ContactMessage, AdminUser, User, PlaylistSong, SongVote, Setting, Payment, PushSubscription, ReminderLog
 from .auth import create_default_admin
@@ -17,6 +18,8 @@ from .routers.users import router as users_router
 import asyncio
 import os
 from pathlib import Path
+
+iniciar_sentry()
 
 FRONTEND_DIST = Path("/app/frontend/dist")
 # Rutas del SPA (frontend/src/App.jsx). El resto recibe index.html con estado 404
